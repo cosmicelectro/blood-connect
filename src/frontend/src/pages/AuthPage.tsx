@@ -26,8 +26,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FaFacebookF, FaGoogle } from "react-icons/fa";
 import { toast } from "sonner";
+import { BLOOD_TYPES } from "../types";
 import {
   DISTRICTS_BY_DIVISION,
   DIVISIONS,
@@ -45,10 +45,8 @@ import {
 export function AuthPage() {
   const navigate = useNavigate();
   const {
-    loginWithOAuth,
     loginWithCredentials,
     registerNewProfile,
-    verifyUser,
   } = useAuth();
   const { t } = useTranslation();
 
@@ -59,21 +57,13 @@ export function AuthPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<"donor" | "shopkeeper" | "viewer">("viewer");
+  const [bloodType, setBloodType] = useState("");
   const [isSignUp, setIsSignUp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formMessage, setFormMessage] = useState<{
     type: "error" | "success";
     text: string;
   } | null>(null);
-
-  // OAuth Popup Simulation State
-  const [oauthPopup, setOauthPopup] = useState<{
-    isOpen: boolean;
-    provider: "google" | "facebook" | null;
-  }>({
-    isOpen: false,
-    provider: null,
-  });
 
   const [division, setDivision] = useState("");
   const [district, setDistrict] = useState("");
@@ -82,9 +72,6 @@ export function AuthPage() {
   const [lat, setLat] = useState<number | null>(null);
   const [lng, setLng] = useState<number | null>(null);
   const [detectingLocation, setDetectingLocation] = useState(false);
-  // Verification flow state
-  const [verificationUser, setVerificationUser] = useState(null as any);
-  const [verificationCode, setVerificationCode] = useState("");
 
   const detectLocation = () => {
     if (!navigator.geolocation) {
@@ -105,12 +92,6 @@ export function AuthPage() {
       },
       { timeout: 10000 },
     );
-  };
-  const [generatedCode, _setGeneratedCode] = useState("");
-
-  const handleOAuthClick = (provider: "google" | "facebook") => {
-    // Open OAuth entry popup for the selected provider
-    setOauthPopup({ isOpen: true, provider });
   };
 
   const rolePath = (userRole: string) => {
@@ -134,10 +115,10 @@ export function AuthPage() {
 
     const syncError = getLastSharedStateError();
     if (syncError) {
-      showError(
-        `Shared database could not be loaded: ${syncError}. Please check Supabase setup/deployment.`,
+      toast.warning(
+        "Shared database is offline. Continuing with local data.",
       );
-      return false;
+      return true;
     }
 
     return true;
@@ -149,13 +130,10 @@ export function AuthPage() {
     );
     if (saved) return true;
 
-    const syncError = getLastSharedStateError();
-    showError(
-      syncError
-        ? `Profile could not be saved to the shared database: ${syncError}`
-        : "Profile could not be saved to the shared database. Please try again.",
+    toast.warning(
+      "Shared database is offline. Changes were saved locally.",
     );
-    return false;
+    return true;
   };
 
   const submitCredentials = async () => {
@@ -202,6 +180,10 @@ export function AuthPage() {
           showError("Passwords do not match.");
           return;
         }
+        if (role === "donor" && !bloodType) {
+          showError("Please select your blood type.");
+          return;
+        }
         if (role === "donor" && (lat === null || lng === null)) {
           showError(
             "Please tap Locate Me and allow location access before registering as a donor.",
@@ -215,6 +197,7 @@ export function AuthPage() {
           role,
           password,
           {
+            bloodType,
             division,
             district,
             subDistrict,
@@ -475,6 +458,26 @@ export function AuthPage() {
 
             {isSignUp && (
               <>
+                {role === "donor" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-blood-type">Blood Type *</Label>
+                    <Select
+                      value={bloodType}
+                      onValueChange={(value) => setBloodType(value)}
+                    >
+                      <SelectTrigger id="reg-blood-type" className="w-full">
+                        <SelectValue placeholder="Select Blood Type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {BLOOD_TYPES.map((bt) => (
+                          <SelectItem key={bt} value={bt}>
+                            {bt}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 <Label htmlFor="edit-division">Division</Label>
                 <Select
                   value={division}
@@ -606,173 +609,8 @@ export function AuthPage() {
               )}
             </Button>
           </form>
-
-          {/* Divider */}
-          <div className="my-5 flex items-center justify-between">
-            <span className="h-px w-full bg-border" />
-            <span className="px-3 text-xs uppercase tracking-wider text-muted-foreground">
-              {t("or")}
-            </span>
-            <span className="h-px w-full bg-border" />
-          </div>
-
-          {/* OAuth Buttons */}
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => handleOAuthClick("google")}
-              className="flex w-full items-center justify-center gap-3 rounded-lg border border-border bg-card py-2 text-sm font-semibold text-foreground hover:bg-muted transition-all"
-            >
-              <FaGoogle className="h-4 w-4 text-red-500" />
-              {t("oauthGoogle")}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleOAuthClick("facebook")}
-              className="flex w-full items-center justify-center gap-3 rounded-lg border border-border bg-card py-2 text-sm font-semibold text-foreground hover:bg-muted transition-all"
-            >
-              <FaFacebookF className="h-4 w-4 text-blue-600" />
-              {t("oauthFacebook")}
-            </button>
-          </div>
         </div>
       </div>
-
-      {/* OAuth Simulated Consent Popup Modal */}
-      {oauthPopup.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-2xl animate-in zoom-in-95">
-            <h3 className="text-base font-bold font-display border-b border-border pb-3 flex items-center gap-2">
-              {oauthPopup.provider === "google" ? (
-                <FaGoogle className="h-5 w-5 text-red-500" />
-              ) : (
-                <FaFacebookF className="h-5 w-5 text-blue-600" />
-              )}
-              Sign in with{" "}
-              {oauthPopup.provider === "google" ? "Google" : "Facebook"}
-            </h3>
-            <div className="py-4 space-y-3">
-              <p className="text-xs text-muted-foreground mb-1">
-                Enter your {oauthPopup.provider} email to continue:
-              </p>
-              <Input
-                id="oauth-email"
-                placeholder="you@example.com"
-                className="pl-9"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <Button
-                variant="default"
-                className="w-full mt-2"
-                onClick={() => {
-                  const userObj = loginWithOAuth(
-                    oauthPopup.provider!,
-                    role,
-                    email,
-                  );
-                  toast.success(
-                    `Successfully authenticated via ${oauthPopup.provider} as ${userObj.role}!`,
-                  );
-                  setOauthPopup({ isOpen: false, provider: null });
-                  setTimeout(() => {
-                    window.location.href =
-                      userObj.role === "admin"
-                        ? "/admin"
-                        : userObj.role === "donor"
-                          ? "/donor"
-                          : userObj.role === "shopkeeper"
-                            ? "/shopkeeper"
-                            : "/";
-                  }, 800);
-                }}
-              >
-                {t("login")}
-              </Button>
-              <Button
-                variant="outline"
-                className="w-full mt-2"
-                onClick={() => setOauthPopup({ isOpen: false, provider: null })}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Email Verification Modal */}
-      {verificationUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-2xl animate-in zoom-in-95 text-center">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
-              <Mail className="h-6 w-6 text-primary" />
-            </div>
-            <h3 className="text-xl font-bold font-display mb-2">
-              Verify Your Email
-            </h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              We've sent a 6-digit verification code to{" "}
-              <strong>{verificationUser.email}</strong>. Please check your
-              simulated email alert.
-            </p>
-            <div className="space-y-4">
-              <Input
-                placeholder="Enter 6-digit code"
-                value={verificationCode}
-                onChange={(e) => setVerificationCode(e.target.value)}
-                maxLength={6}
-                className="text-center tracking-widest font-mono text-lg"
-              />
-              <Button
-                className="w-full"
-                onClick={() => {
-                  if (verificationCode === generatedCode) {
-                    // Call the injected verifyUser method
-                    verifyUser(verificationUser.id);
-                    toast.success(
-                      "Email verified successfully! You can now log in.",
-                    );
-                    setVerificationUser(null);
-                    setVerificationCode("");
-                    // Optionally login immediately or just let them login with credentials
-                    if (verificationUser.role !== "unknown") {
-                      loginWithCredentials(verificationUser.email, password);
-                      setTimeout(() => {
-                        window.location.href =
-                          verificationUser.role === "admin"
-                            ? "/admin"
-                            : verificationUser.role === "donor"
-                              ? "/donor"
-                              : verificationUser.role === "shopkeeper"
-                                ? "/shopkeeper"
-                                : "/";
-                      }, 800);
-                    } else {
-                      // They were trying to login but unverified, now verified
-                      loginWithCredentials(verificationUser.email, password);
-                      setTimeout(() => {
-                        window.location.href = "/"; // redirect to home, auth provider will resolve exact dashboard
-                      }, 800);
-                    }
-                  } else {
-                    toast.error("Incorrect verification code.");
-                  }
-                }}
-              >
-                Verify Email
-              </Button>
-              <Button
-                variant="ghost"
-                className="w-full"
-                onClick={() => setVerificationUser(null)}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

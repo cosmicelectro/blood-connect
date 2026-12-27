@@ -16,90 +16,20 @@ export function useAuth() {
     verifyUser,
   } = useLocalDb();
 
-  const loginWithOAuth = (
-    provider: "google" | "facebook",
-    defaultRole: "donor" | "shopkeeper" | "viewer",
-    email?: string,
-  ) => {
-    // Use provided email if given, otherwise generate a simulated one
-    const userEmail = email?.trim()
-      ? email
-      : `oauth-${defaultRole}@${provider}.com`;
-    const safeUsers = useLocalDb.getState().users || [];
-    let user = safeUsers.find((u) => u && u.email === userEmail);
-    if (!user) {
-      user = registerUser(
-        userEmail,
-        "",
-        `${defaultRole.charAt(0).toUpperCase() + defaultRole.slice(1)} User`,
-        defaultRole,
-        "oauth-pass",
-      );
-    }
-    setCurrentUser(user);
-    return user;
-  };
-
   const loginWithCredentials = (email: string, password?: string) => {
     const normalizedEmail = email.trim().toLowerCase();
     const safeUsers = useLocalDb.getState().users || [];
-    let user = safeUsers.find(
+    const user = safeUsers.find(
       (u) =>
         u &&
         typeof u.email === "string" &&
         u.email.toLowerCase() === normalizedEmail,
     );
     if (!user) {
-      if (normalizedEmail === "admin@bloodconnect.org") {
-        user = registerUser(
-          "admin@bloodconnect.org",
-          "01700000001",
-          "System Admin",
-          "admin",
-          password || "password",
-        );
-        verifyUser(user.id);
-        user.isVerified = true;
-      } else if (normalizedEmail === "donor@bloodconnect.org") {
-        user = registerUser(
-          "donor@bloodconnect.org",
-          "01700000002",
-          "John Donor",
-          "donor",
-          password || "password",
-        );
-        verifyUser(user.id);
-        user.isVerified = true;
-      } else if (normalizedEmail === "shopkeeper@bloodconnect.org") {
-        user = registerUser(
-          "shopkeeper@bloodconnect.org",
-          "01700000003",
-          "Abir Shopkeeper",
-          "shopkeeper",
-          password || "password",
-        );
-        verifyUser(user.id);
-        user.isVerified = true;
-      } else if (normalizedEmail === "viewer@bloodconnect.org") {
-        user = registerUser(
-          "viewer@bloodconnect.org",
-          "01700000004",
-          "Tanvir Seeker",
-          "viewer",
-          password || "password",
-        );
-        verifyUser(user.id);
-        user.isVerified = true;
-      }
-    }
-    if (!user) {
       throw new Error("User not found. Please register a profile first.");
     }
-    if (password && user.password !== password) {
+    if (!password || user.password !== password) {
       throw new Error("Incorrect password. Please try again.");
-    }
-    if (user.isVerified === false) {
-      throw new Error(`unverified:${user.id}`);
     }
     setCurrentUser(user);
     return user;
@@ -112,6 +42,7 @@ export function useAuth() {
     role: "donor" | "shopkeeper" | "viewer",
     password?: string,
     locationData?: {
+      bloodType?: string;
       division?: string;
       district?: string;
       subDistrict?: string;
@@ -125,6 +56,12 @@ export function useAuth() {
     const normalizedMobile = normalizeMobile(mobile);
     if (!normalizedMobile) {
       throw new Error("Mobile number is required.");
+    }
+    if (!password || password.length < 8) {
+      throw new Error("Password must be at least 8 characters long.");
+    }
+    if (role === "donor" && !locationData?.bloodType) {
+      throw new Error("Please select your blood type.");
     }
     const existing = safeUsers.find(
       (u) =>
@@ -145,8 +82,6 @@ export function useAuth() {
       role,
       password,
     );
-    verifyUser(newUser.id);
-    newUser.isVerified = true;
 
     // Create donor profile automatically if they signed up as a donor
     if (role === "donor") {
@@ -160,7 +95,7 @@ export function useAuth() {
       addDonor({
         id: newUser.id,
         name: newUser.name,
-        bloodType: "O+", // Default blood type for fast registration
+        bloodType: locationData!.bloodType!,
         phone: normalizedMobile,
         address: addressParts.join(", "),
         division: locationData?.division || "",
@@ -214,7 +149,6 @@ export function useAuth() {
       window.location.href = "/auth";
     },
     logout,
-    loginWithOAuth,
     loginWithCredentials,
     registerNewProfile,
     adminChangeUserRole,
